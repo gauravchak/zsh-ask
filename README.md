@@ -1,60 +1,20 @@
 # zsh-ask
 
-Lightweight, pure-stdlib terminal intelligence for Zsh. Talk to your local (or LAN-hosted) OpenAI-compatible LLM directly from your shell prompt using `#`, `#c`, `#!`, and `#a` — with streaming responses, optional shared tools, strictly read-only local inspection, and zero third-party Python dependencies.
+Progressive, pure-stdlib terminal intelligence for Zsh. Start on **Day 1** with `#a` using whatever CLI coding agent you already have (`agy`, `claude`, or `opencode`) — **no local AI server required**. Whenever you're ready for sub-second inline answers and command generation, uncomment `ASK_GATEWAY_URL` in `~/.zshrc` (local Ollama / LM Studio / [`m5-family-ai`](https://github.com/gauravchak/m5-family-ai), or any cloud OpenAI-compatible API) to automatically unlock `#`, `#c`, and `#!`.
 
-Works out of the box with [`m5-family-ai`](https://github.com/gauravchak/m5-family-ai) (Brain Gateway on `:8001` + shared tools harness on `:8090`), as well as any OpenAI-compatible `/v1/chat/completions` endpoint (oMLX, Ollama, vLLM, LM Studio, llama.cpp, etc.).
-
-## Quick Start: Prompt Prefixes
-
-| Prefix | Mode | What it does |
-| :--- | :--- | :--- |
-| `# <query>` | **Ask** | Streams a terse answer straight to your terminal (with tool calling for web search, weather, markets, stack health, and read-only shell inspection). |
-| `#c <query>` | **Continue** | Continues the previous `#` conversation (keeps the last 6 turns in `~/.cache/zsh-ask/last_session.json`). |
-| `#! <intent>` | **Command gen** | Generates a single executable `zsh` command and loads it into your prompt buffer so you can review/edit before pressing Enter (**never blind-executes**). |
-| `#a <query>` | **Agent** | Hands off a heavier or multi-step task to your configured CLI agent (`agy`, `claude` / `claude-local`, or `opencode`). |
-
-> **Multi-line pastes are safe:** Only single-line inputs are intercepted. Pasting a multi-line script with `#` comments passes through to Zsh normally.
-
-### Onboarding Examples
-
-Try these right after reloading your shell (`exec zsh`):
-
-```zsh
-# --- 1. Fast Q&A (#) ---
-# what is the weather right now?
-# who won the last australian open
-# how is NVDA doing today?
-# what is using the most disk space in my home dir?
-# check local stack status
-
-# --- 2. Multi-turn follow-up (#c) ---
-# compare Python asyncio vs threading for I/O-bound HTTP requests
-#c show a 10-line asyncio example using TaskGroup
-#c now add a semaphore limiting concurrency to 5
-
-# --- 3. Generate a command without blind-executing (#!) ---
-#! find the 10 largest files under the current directory
-# -> loads: find . -type f -exec du -h {} + | sort -rh | head -n 10
-#    Review/edit it in your prompt, then press Enter to run (or Ctrl-C to cancel).
-
-#! show which process is listening on port 8001
-#! squash the last 3 git commits interactively
-
-# --- 4. Delegate to a full coding agent (#a) ---
-#a summarize the git diff in this repo and suggest edge-case tests
-#a inspect why test_ask.py failed and propose a minimal fix
-```
-
-All modes are also available as regular shell functions (`ask`, `ask-c`, `ask-cmd`, `ask-check`, `ask-agent`) if you prefer not to use `#` prefixes or want to call them in pipelines.
+Zero third-party Python dependencies (Python 3.9+ stdlib only).
 
 ---
 
-## Prerequisites
+## How the Progressive Setup Works
 
-- **Zsh** (macOS default shell, or Linux with `zsh`)
-- **Python 3.9+** (pure standard library — no `pip install` or virtualenv required)
-- An **OpenAI-compatible endpoint** serving `/v1/chat/completions` (defaults to `http://127.0.0.1:8001/v1`)
-- *(Optional)* A `:8090` harness exposing `POST /api/v1/call` for `web_search`, `fetch_url`, `get_weather`, `get_market_snapshot`, `get_ticker_quote`, and `get_fred_macro` (if `:8090` is unavailable, `get_weather` falls back directly to Open-Meteo and `run_readonly_cmd` / `local_stack_status` still work locally)
+| Stage | What you need | Prefixes unlocked |
+| :--- | :--- | :--- |
+| **1. Out of the box** *(default)* | Just Zsh + any CLI agent (`agy`, `claude`, or `opencode`) | **`#a`** — delegate tasks to your CLI agent from the prompt. `#`, `#c`, `#!` stay **off** so normal `#` comments pass through untouched. |
+| **2. Unlock fast inline AI** | Uncomment `ASK_GATEWAY_URL` in `~/.zshrc` (local AI or cloud OpenAI-compatible API) | **`#`** (streaming Q&A), **`#c`** (multi-turn follow-up), and **`#!`** (generate a zsh command into your prompt — never blind-executes). |
+| **3. Optional tools harness** | Point `ASK_GATEWAY_URL` at an [`m5-family-ai`](https://github.com/gauravchak/m5-family-ai) server (`:8001` + `:8090`) | Adds live `web_search`, `fetch_url`, `get_weather`, `get_market_snapshot`, `get_ticker_quote`, and `get_fred_macro` on top of built-in read-only shell inspection and Open-Meteo weather fallback. |
+
+> **Multi-line pastes are always safe:** Only single-line inputs are intercepted. Pasting a multi-line script with `#` comments passes straight through to Zsh.
 
 ---
 
@@ -72,13 +32,11 @@ chmod +x ~/code/zsh-ask/ask.py
 
 #### Option A: With Oh My Zsh
 
-Symlink the repo into your Oh My Zsh custom plugins directory:
-
 ```zsh
 ln -sfn ~/code/zsh-ask "${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}/plugins/ask"
 ```
 
-Add `ask` to the `plugins=(...)` list in `~/.zshrc` (preserving your existing plugins):
+Add `ask` to `plugins=(...)` in `~/.zshrc` (preserving your existing plugins):
 
 ```zsh
 plugins=(git ask)
@@ -92,45 +50,99 @@ Append this line to `~/.zshrc`:
 source ~/code/zsh-ask/ask.plugin.zsh
 ```
 
-### 3. Configure your endpoint & credentials
-
-Add any overrides you need to `~/.zshrc`:
-
-#### Local server (same machine, default `:8001`)
-
-If your gateway runs locally on `http://127.0.0.1:8001/v1`, you only need your API key (either in `~/.omlx/api_key` with `chmod 600` or exported as `ASK_API_KEY`):
-
-```zsh
-export ASK_MODEL="swift-qwen4-35b-a3b-oq4e"   # or your loaded model ID
-export ASK_LOCATION="San Francisco, CA"       # default weather city
-```
-
-#### Thin client (e.g., laptop pointing at a home Mac mini / LAN server)
-
-No local servers or LaunchAgents needed on the laptop — just point `ASK_GATEWAY_URL` at your server:
-
-```zsh
-export ASK_GATEWAY_URL="http://your-server.local:8001/v1"
-# Optional: only needed if mDNS (.local) doesn't resolve on your network:
-# export ASK_GATEWAY_URL="http://192.168.1.50:8001/v1"
-# export ASK_HARNESS_URL="http://192.168.1.50:8090"
-export ASK_USER_ID="your-name"
-export ASK_LOCATION="Your City, ST"
-```
-
-#### Ollama / LM Studio / generic OpenAI-compatible server
-
-```zsh
-# Example: local Ollama
-export ASK_GATEWAY_URL="http://127.0.0.1:11434/v1"
-export ASK_MODEL="qwen2.5:14b"
-```
-
-### 4. Reload your shell
+### 3. Reload your shell — Stage 1 (`#a`) is live immediately
 
 ```zsh
 exec zsh
 ```
+
+Try it right away (auto-detects `agy`, `claude` / `claude-local`, or `opencode` — or pin one with `export ASK_AGENT=claude`):
+
+```zsh
+#a summarize the git diff in this repo and flag any edge cases
+```
+
+---
+
+## Stage 2: Unlock `#`, `#c`, and `#!` (Optional)
+
+`#`, `#c`, and `#!` are **off by default** so users without an LLM endpoint never hit connection errors. To enable them, add **one** of the blocks below to `~/.zshrc` and run `exec zsh`:
+
+```zsh
+# --- Option 1: Local Ollama ---
+# export ASK_GATEWAY_URL="http://127.0.0.1:11434/v1"
+# export ASK_MODEL="qwen2.5:14b"
+
+# --- Option 2: Local LM Studio ---
+# export ASK_GATEWAY_URL="http://127.0.0.1:1234/v1"
+# export ASK_MODEL="your-loaded-model"
+
+# --- Option 3: Local or LAN m5-family-ai (oMLX :8000 / Brain Gateway :8001 / Harness :8090) ---
+# export ASK_GATEWAY_URL="http://127.0.0.1:8001/v1"          # same machine
+# export ASK_GATEWAY_URL="http://your-server.local:8001/v1"  # thin client on LAN
+# export ASK_MODEL="swift-qwen4-35b-a3b-oq4e"
+# export ASK_USER_ID="your-name"
+# export ASK_LOCATION="San Francisco, CA"
+# (Reads bearer token from ~/.omlx/api_key automatically, or set ASK_API_KEY)
+
+# --- Option 4: Cloud OpenAI-compatible API (OpenAI, OpenRouter, Groq, etc.) ---
+# export ASK_GATEWAY_URL="https://api.openai.com/v1"
+# export ASK_MODEL="gpt-4o-mini"
+# export ASK_API_KEY="sk-..."
+```
+
+> **Tip for LAN thin clients:** If mDNS (`.local`) doesn't resolve on your network, point `ASK_GATEWAY_URL` (and optionally `ASK_HARNESS_URL`) directly at your server's LAN IP (e.g., `http://192.168.1.50:8001/v1`).
+
+---
+
+## Onboarding Examples (`#a`, `#`, `#c`, `#!`)
+
+### `#a` — Agent Mode *(enabled out of the box)*
+
+Hands off heavier, multi-step, or repo-aware work to `agy`, `claude` (`claude-local`), or `opencode`:
+
+```zsh
+#a review the git diff in this repo and suggest edge-case tests
+#a inspect why the test suite failed and propose a minimal fix
+#a explain how authentication is wired in this codebase
+```
+
+### `#` — Fast Streaming Q&A *(enabled once `ASK_GATEWAY_URL` is set)*
+
+Terse, streaming answers with tool calling (read-only local inspection, weather, plus live web/market tools when backed by `:8090`):
+
+```zsh
+# what is the weather right now?
+# who won the last australian open
+# how is NVDA doing today?
+# what is using the most disk space in this directory?
+# check local stack status
+```
+
+### `#c` — Continue Last Conversation *(enabled once `ASK_GATEWAY_URL` is set)*
+
+Multi-turn follow-ups using the last 6 turns saved in `~/.cache/zsh-ask/last_session.json`:
+
+```zsh
+# compare Python asyncio vs threading for I/O-bound HTTP requests
+#c show a 10-line asyncio example using TaskGroup
+#c now add a semaphore limiting concurrency to 5
+```
+
+### `#!` — Command Generator *(enabled once `ASK_GATEWAY_URL` is set)*
+
+Turns plain English into a single executable `zsh` command and **loads it into your prompt buffer** — never blind-executes:
+
+```zsh
+#! find the 10 largest files under the current directory
+# -> loads: find . -type f -exec du -h {} + | sort -rh | head -n 10
+#    Review or edit in place, then press Enter to run (or Ctrl-C to cancel).
+
+#! show which process is listening on port 8001
+#! squash the last 3 git commits interactively
+```
+
+All modes are also available as standard shell functions (`ask-agent`, `ask`, `ask-c`, `ask-cmd`, `ask-check`).
 
 ---
 
@@ -138,14 +150,14 @@ exec zsh
 
 | Environment Variable | Default | Description |
 | :--- | :--- | :--- |
-| `ASK_GATEWAY_URL` | `http://127.0.0.1:8001/v1` | OpenAI-compatible base URL (used for `/chat/completions`, `/models`, and health checks). |
+| `ASK_AGENT` | Auto-detect (`agy` → `claude` → `opencode`) | CLI agent backend for `#a`. |
+| `ASK_AGENT_CMD` | *(unset)* | Custom command prefix for `#a` (overrides `ASK_AGENT`). |
+| `ASK_GATEWAY_URL` | *(unset; gates `#`, `#c`, `#!`)* | OpenAI-compatible base URL. Setting this enables `#`, `#c`, and `#!` in the prompt. |
 | `ASK_HARNESS_URL` | `http://<gateway-host>:8090` | Optional override for the shared tools REST endpoint (`POST /api/v1/call`). |
-| `ASK_MODEL` | `swift-qwen4-35b-a3b-oq4e` | Model ID sent in chat completion requests. |
-| `ASK_API_KEY` | Reads `OMLX_API_KEY`, `PERSONAL_BRAIN_API_KEY`, or `~/.omlx/api_key` | Bearer token for gateway and harness requests (leave unset if your endpoint requires no auth). |
+| `ASK_MODEL` | `swift-qwen4-35b-a3b-oq4e` | Model ID sent to `/chat/completions`. |
+| `ASK_API_KEY` | Reads `OMLX_API_KEY`, `PERSONAL_BRAIN_API_KEY`, or `~/.omlx/api_key` | Bearer token for gateway/harness requests (leave unset if not required). |
 | `ASK_USER_ID` | `$USER` | Sent via `X-User-Id` header for per-user memory isolation. |
 | `ASK_LOCATION` | `San Francisco, CA` | Default city for `get_weather`. |
-| `ASK_AGENT` | `agy` | Backend for `#a`: `agy`, `claude` (uses `claude-local` if defined), or `opencode`. |
-| `ASK_AGENT_CMD` | *(unset)* | Custom command prefix for `#a` (overrides `ASK_AGENT`). |
 | `ASK_PYTHON` | `python3` | Explicit Python 3.9+ executable path. |
 | `ASK_SHOW_THINKING` | `0` | Set to `1` to stream `reasoning_content` to stderr in dim text. |
 | `ASK_CACHE_DIR` | `~/.cache/zsh-ask` | Directory where `last_session.json` (mode `0600`) is stored for `#c`. |
@@ -154,9 +166,10 @@ exec zsh
 
 ## Safety & Design Notes
 
-- **Strictly read-only local tool execution**: `run_readonly_cmd` executes with `shell=False` against an explicit read-only binary allowlist (`ls`, `pwd`, `df`, `ps`, `lsof`, `cat`, `head`, `tail`, `rg`, `grep`, `find`, `git`, etc.), blocks all shell metacharacters (`|`, `;`, `&&`, `||`, `>`, `<`, `` ` ``, `$(`), restricts `git` to read-only subcommands (`status`, `log`, `diff`, `branch`, `show`, `rev-parse`, `remote`, `tag`, `describe`), and forbids destructive `find` flags (`-delete`, `-exec`, `-ok`).
-- **No blind command execution**: `#!` only populates Zsh's `BUFFER` — you always see and confirm the command before it runs.
-- **ZLE prompt redraw**: `ask.plugin.zsh` deliberately calls `zle -I` *without* `zle reset-prompt` or `zle redisplay` afterward so Zsh does not emit `\e[A\e[J` and erase streamed answers.
+- **Non-intrusive by default**: Without `ASK_GATEWAY_URL`, only `#a` intercepts the prompt — `#`, `#c`, and `#!` pass through untouched.
+- **Strictly read-only local tool execution**: `run_readonly_cmd` runs with `shell=False` against an explicit read-only binary allowlist (`ls`, `pwd`, `df`, `ps`, `lsof`, `cat`, `head`, `tail`, `rg`, `grep`, `find`, `git`, etc.), blocks all shell metacharacters (`|`, `;`, `&&`, `||`, `>`, `<`, `` ` ``, `$(`), restricts `git` to read-only subcommands, and forbids destructive `find` flags (`-delete`, `-exec`, `-ok`).
+- **No blind command execution**: `#!` only populates Zsh's `BUFFER` — you always review and confirm before running.
+- **ZLE prompt redraw**: `ask.plugin.zsh` deliberately calls `zle -I` *without* `zle reset-prompt` or `zle redisplay` afterward so Zsh does not emit `\e[A\e[J` and erase streamed output.
 
 ---
 
@@ -166,10 +179,9 @@ exec zsh
 # 1. Verify Zsh plugin syntax
 zsh -n ~/code/zsh-ask/ask.plugin.zsh
 
-# 2. Run unit tests (offline, stdlib only)
+# 2. Run offline unit tests (stdlib only)
 python3 -m unittest discover -s ~/code/zsh-ask -p 'test_*.py' -v
 
-# 3. Check gateway reachability, API key detection, and loaded models
+# 3. Check whether #, #c, #! are enabled, plus gateway reachability & loaded models
 ask-check
-# (or: python3 ~/code/zsh-ask/ask.py --self-check)
 ```

@@ -124,5 +124,26 @@ class TestDetectHostOrigin(unittest.TestCase):
             self.assertEqual(ask.detect_host_origin(), "http://my-server.local:8001/v1")
 
 
+class TestSelfCheck(unittest.TestCase):
+    def test_reports_llm_prefixes_enabled_flag(self) -> None:
+        import io
+
+        with mock.patch.object(ask, "tool_local_stack_status", return_value='{"host":"127.0.0.1","ports":{}}'):
+            with mock.patch.dict(os.environ, {}, clear=False):
+                os.environ.pop("ASK_GATEWAY_URL", None)
+                buf = io.StringIO()
+                with mock.patch.object(sys, "stdout", buf):
+                    rc = ask.run_self_check(gateway_url="http://127.0.0.1:8001/v1", model="m", api_key="")
+                self.assertEqual(rc, 0)
+                self.assertFalse(json.loads(buf.getvalue())["llm_prefixes_enabled"])
+
+            with mock.patch.dict(os.environ, {"ASK_GATEWAY_URL": "http://127.0.0.1:11434/v1"}, clear=False):
+                buf = io.StringIO()
+                with mock.patch.object(sys, "stdout", buf):
+                    rc = ask.run_self_check(gateway_url="http://127.0.0.1:11434/v1", model="m", api_key="")
+                self.assertEqual(rc, 0)
+                self.assertTrue(json.loads(buf.getvalue())["llm_prefixes_enabled"])
+
+
 if __name__ == "__main__":
     unittest.main()

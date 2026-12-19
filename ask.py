@@ -597,7 +597,10 @@ def run_ask(
             sys.stderr.write(f"\n[ask] HTTP {exc.code} from {endpoint}: {body}\n")
             return 1
         except Exception as exc:
-            sys.stderr.write(f"\n[ask] failed reaching {endpoint}: {exc}\n")
+            sys.stderr.write(
+                f"\n[ask] failed reaching {endpoint}: {exc}\n"
+                "[ask] tip: set ASK_GATEWAY_URL in ~/.zshrc (local Ollama/oMLX/LM Studio or OpenAI-compatible API)\n"
+            )
             return 1
 
         if assistant_text:
@@ -677,7 +680,10 @@ def run_cmd(
         sys.stderr.write(f"[ask-cmd] HTTP {exc.code}: {body}\n")
         return 1
     except Exception as exc:
-        sys.stderr.write(f"[ask-cmd] failed reaching {endpoint}: {exc}\n")
+        sys.stderr.write(
+            f"[ask-cmd] failed reaching {endpoint}: {exc}\n"
+            "[ask-cmd] tip: set ASK_GATEWAY_URL in ~/.zshrc (local Ollama/oMLX/LM Studio or OpenAI-compatible API)\n"
+        )
         return 1
 
     choices = data.get("choices") or []
@@ -692,8 +698,10 @@ def run_cmd(
 
 def run_self_check(*, gateway_url: str, model: str, api_key: str) -> int:
     host = service_host_for_gateway(gateway_url)
+    llm_prefixes_enabled = bool(os.environ.get("ASK_GATEWAY_URL", "").strip())
     info = {
         "python": platform.python_version(),
+        "llm_prefixes_enabled": llm_prefixes_enabled,
         "gateway_url": gateway_url,
         "model": model,
         "api_key_present": bool(api_key),

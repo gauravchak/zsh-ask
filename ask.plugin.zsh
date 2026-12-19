@@ -1,10 +1,14 @@
-# zsh-ask: terminal intelligence plugin for Oh My Zsh or plain zsh.
+# zsh-ask: progressive terminal intelligence plugin for Oh My Zsh or plain zsh.
 #
-# Prefixes (single-line only — pasted multi-line commented blocks pass through):
-#   # <query>    Fast streaming Q&A via :8001 Brain Gateway (memory + :8090 tools + read-only cmds)
-#   #! <intent>  Generate a single zsh command and load it into the prompt (never blind-exec)
+# Always on (works out of the box with no LLM server):
+#   #a <query>   Heavy/agentic turn via ASK_AGENT (auto-detects agy, claude, or opencode)
+#
+# Unlocked automatically once ASK_GATEWAY_URL is set in ~/.zshrc (local AI or OpenAI-compatible API):
+#   # <query>    Fast streaming Q&A (memory + optional :8090 tools + read-only cmds)
 #   #c <query>   Continue the last short # conversation
-#   #a <query>   Heavy/agentic turn via ASK_AGENT (default: agy; also supports claude, opencode)
+#   #! <intent>  Generate a single zsh command and load it into the prompt (never blind-exec)
+#
+# Single-line only — pasted multi-line commented blocks always pass through untouched.
 
 typeset -g _ZSH_ASK_DIR="${${(%):-%x}:A:h}"
 
@@ -32,14 +36,38 @@ ask-check() {
   "$(_zsh_ask_python)" "${_ZSH_ASK_DIR}/ask.py" --self-check
 }
 
+_zsh_ask_llm_enabled() {
+  [[ -n "${ASK_GATEWAY_URL:-}" ]]
+}
+
+_zsh_ask_resolve_agent() {
+  if [[ -n "${ASK_AGENT:-}" ]]; then
+    print -r -- "${ASK_AGENT}"
+    return 0
+  fi
+  if (( $+commands[agy] )); then
+    print -r -- agy
+  elif (( $+functions[claude-local] || $+commands[claude] )); then
+    print -r -- claude
+  elif (( $+commands[opencode] )); then
+    print -r -- opencode
+  else
+    return 1
+  fi
+}
+
 ask-agent() {
   local query="$*"
-  local agent="${ASK_AGENT:-agy}"
   if [[ -n "${ASK_AGENT_CMD:-}" ]]; then
     local -a custom_cmd
     custom_cmd=("${(z)ASK_AGENT_CMD}")
     "${custom_cmd[@]}" "$query"
     return $?
+  fi
+  local agent
+  if ! agent="$(_zsh_ask_resolve_agent)"; then
+    print -u2 -- "[ask-agent] no supported CLI agent found (install agy, claude, or opencode, or set ASK_AGENT_CMD)"
+    return 127
   fi
   case "$agent" in
     agy)
@@ -83,40 +111,54 @@ if [[ -o interactive ]]; then
       return $?
     fi
 
-    # Command generation mode: #! <intent> -> load generated command into prompt.
-    if [[ "$BUFFER" =~ '^[[:space:]]*#![[:space:]]+(.+)$' ]]; then
+    # Agent mode (#a <q>) is always enabled (no LLM server required).
+    if [[ "$BUFFER" =~ '^[[:space:]]*#a[[:space:]]+(.+)$' ]]; then
       local orig="$BUFFER"
-      local intent="${match[1]}"
+      local query="${match[1]}"
       print -s -- "$orig"
       zle -I
-      local py cmd
-      py="$(_zsh_ask_python)"
-      cmd="$("$py" "${_ZSH_ASK_DIR}/ask.py" --mode cmd -- "$intent")"
-      if [[ $? -eq 0 && -n "$cmd" ]]; then
-        BUFFER="$cmd"
-        CURSOR=${#BUFFER}
-        return 0
-      fi
-      BUFFER="$orig"
-      CURSOR=${#BUFFER}
-      return 1
-    fi
-
-    # Chat / continue / agent modes: # <q>, #c <q>, #a <q>
-    if [[ "$BUFFER" =~ '^[[:space:]]*#([ac]?)[[:space:]]+(.+)$' ]]; then
-      local orig="$BUFFER"
-      local mode="${match[1]}"
-      local query="${match[2]}"
-      print -s -- "$orig"
-      zle -I
-      case "$mode" in
-        a) ask-agent "$query" ;;
-        c) ask-c "$query" ;;
-        *) ask "$query" ;;
-      esac
+      ask-agent "$query"
       BUFFER=""
       CURSOR=0
       return 0
+    fi
+
+    # Fast LLM modes (#, #c, #!) activate only when ASK_GATEWAY_URL is configured.
+    if _zsh_ask_llm_enabled; then
+      # Command generation mode: #! <intent> -> load generated command into prompt.
+      if [[ "$BUFFER" =~ '^[[:space:]]*#![[:space:]]+(.+)$' ]]; then
+        local orig="$BUFFER"
+        local intent="${match[1]}"
+        print -s -- "$orig"
+        zle -I
+        local py cmd
+        py="$(_zsh_ask_python)"
+        cmd="$("$py" "${_ZSH_ASK_DIR}/ask.py" --mode cmd -- "$intent")"
+        if [[ $? -eq 0 && -n "$cmd" ]]; then
+          BUFFER="$cmd"
+          CURSOR=${#BUFFER}
+          return 0
+        fi
+        BUFFER="$orig"
+        CURSOR=${#BUFFER}
+        return 1
+      fi
+
+      # Chat / continue modes: # <q>, #c <q>
+      if [[ "$BUFFER" =~ '^[[:space:]]*#(c?)[[:space:]]+(.+)$' ]]; then
+        local orig="$BUFFER"
+        local mode="${match[1]}"
+        local query="${match[2]}"
+        print -s -- "$orig"
+        zle -I
+        case "$mode" in
+          c) ask-c "$query" ;;
+          *) ask "$query" ;;
+        esac
+        BUFFER=""
+        CURSOR=0
+        return 0
+      fi
     fi
 
     _zsh_ask_fallthrough
